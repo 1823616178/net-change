@@ -1,0 +1,99 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+
+  <Package Name="Quectel 网卡模式切换工具"
+           Manufacturer="NetModeChange"
+           Version="$(var.AppVersion)"
+           UpgradeCode="D7F4B1E2-8C3A-4E69-9A5B-2F1D8C4E7A01"
+           Scope="perMachine"
+           Language="2052"
+           Codepage="936"
+           InstallerVersion="500">
+
+    <SummaryInformation Description="Quectel 网卡模式切换工具 (x64) 安装程序"
+                        Comments="移远 EC200A 等 4G 模组 ECM / RNDIS USB 网卡模式切换与上网诊断工具" />
+
+    <MajorUpgrade DowngradeErrorMessage="本机已安装更新版本的 [ProductName]，如需降级请先卸载当前版本。"
+                  AllowSameVersionUpgrades="yes" />
+
+    <MediaTemplate EmbedCab="yes" CompressionLevel="low" />
+
+    <Icon Id="AppIcon.ico" SourceFile="$(var.IconPath)" />
+    <Property Id="ARPPRODUCTICON" Value="AppIcon.ico" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/1823616178/net-change" />
+    <Property Id="ARPHELPLINK" Value="https://github.com/1823616178/net-change/issues" />
+
+    <ui:WixUI Id="WixUI_InstallDir" InstallDirectory="INSTALLFOLDER" />
+    <WixVariable Id="WixUILicenseRtf" Value="$(var.LicensePath)" />
+
+    <Feature Id="MainFeature" Title="Quectel 网卡模式切换工具" Level="1">
+      <ComponentRef Id="MainExecutableComponent" />
+      <ComponentRef Id="ReadmeComponent" />
+      <ComponentRef Id="StartMenuShortcutComponent" />
+      <ComponentRef Id="DesktopShortcutComponent" />
+    </Feature>
+
+    <StandardDirectory Id="ProgramFiles6432Folder">
+      <Directory Id="INSTALLFOLDER" Name="NetModeChange" />
+    </StandardDirectory>
+
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="ApplicationProgramsFolder" Name="Quectel 网卡模式切换工具" />
+    </StandardDirectory>
+
+    <StandardDirectory Id="DesktopFolder" />
+
+    <Component Id="MainExecutableComponent"
+               Directory="INSTALLFOLDER"
+               Guid="9A4C2E11-5B78-4F90-8E22-1C3D4E5F6A01">
+      <File Id="NetModeChangeExe"
+            Source="$(var.PublishDir)\NetModeChange.exe"
+            KeyPath="yes" />
+    </Component>
+
+    <Component Id="ReadmeComponent"
+               Directory="INSTALLFOLDER"
+               Guid="9A4C2E11-5B78-4F90-8E22-1C3D4E5F6A02">
+      <File Id="ReadmeMd"
+            Source="$(var.ReadmePath)"
+            KeyPath="yes" />
+    </Component>
+
+    <Component Id="StartMenuShortcutComponent"
+               Directory="ApplicationProgramsFolder"
+               Guid="9A4C2E11-5B78-4F90-8E22-1C3D4E5F6A03">
+      <Shortcut Id="StartMenuShortcut"
+                Name="Quectel 网卡模式切换工具"
+                Description="移远 4G 模组 ECM / RNDIS USB 网卡模式切换与上网诊断工具"
+                Target="[INSTALLFOLDER]NetModeChange.exe"
+                WorkingDirectory="INSTALLFOLDER"
+                Icon="AppIcon.ico" />
+      <RemoveFolder Id="RemoveApplicationProgramsFolder"
+                    Directory="ApplicationProgramsFolder"
+                    On="uninstall" />
+      <RegistryValue Root="HKCU"
+                     Key="Software\NetModeChange"
+                     Name="StartMenuShortcut"
+                     Type="integer"
+                     Value="1"
+                     KeyPath="yes" />
+    </Component>
+
+    <Component Id="DesktopShortcutComponent"
+               Directory="DesktopFolder"
+               Guid="9A4C2E11-5B78-4F90-8E22-1C3D4E5F6A04">
+      <Shortcut Id="DesktopShortcut"
+                Name="Quectel 网卡模式切换工具"
+                Description="移远 4G 模组 ECM / RNDIS USB 网卡模式切换与上网诊断工具"
+                Target="[INSTALLFOLDER]NetModeChange.exe"
+                WorkingDirectory="INSTALLFOLDER"
+                Icon="AppIcon.ico" />
+      <RegistryValue Root="HKCU"
+                     Key="Software\NetModeChange"
+                     Name="DesktopShortcut"
+                     Type="integer"
+                     Value="1"
+                     KeyPath="yes" />
+    </Component>
+  </Package>
+</Wix>

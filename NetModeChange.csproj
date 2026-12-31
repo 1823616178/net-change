@@ -13,7 +13,7 @@
     <Description>移远 EC200A 等 4G 模组 ECM / RNDIS USB 网卡模式切换工具</Description>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\NetModeChange.ico</ApplicationIcon>
-    <DefaultItemExcludes>$(DefaultItemExcludes);tests\**</DefaultItemExcludes>
+    <DefaultItemExcludes>$(DefaultItemExcludes);tests\**;installer\**</DefaultItemExcludes>
   </PropertyGroup>
 
   <ItemGroup>

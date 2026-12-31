@@ -27,11 +27,15 @@ G:\code\net-mode-change\dist\NetModeChange.exe
 dotnet build -c Release
 dotnet test tests/NetModeChange.Tests/NetModeChange.Tests.csproj -c Release
 dotnet publish -c Release -r win-x64 --no-self-contained -p:PublishSingleFile=true -o dist
+
+# 本地构建 x64 独立版 MSI 安装包（需安装 WiX v5：`dotnet tool install --global wix --version 5.0.2` 与 `wix extension add -g WixToolset.UI.wixext/5.0.2`）
+dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -o publish/self-contained
+.\scripts\build-msi.ps1 -Version 1.1.0 -PublishDir publish/self-contained -OutputPath dist/NetModeChange-v1.1.0-win-x64.msi
 ```
 
 ## CI 自动打包与自动发版
 本项目已配置 GitHub Actions 自动化流水线：
-- **自动发版（`.github/workflows/release.yml`）**：每次推送到 `main` / `master` 分支（或手动在 Actions 中点击 `Run workflow`）会自动执行单元测试、计算下一个版本号、打包 **轻量版（framework-dependent）** 与 **免运行时独立版（self-contained）** 以及 `SHA256SUMS.txt`，打上 Git Tag 并发布到 GitHub Releases。
+- **自动发版（`.github/workflows/release.yml`）**：每次推送到 `main` / `master` 分支（或手动在 Actions 中点击 `Run workflow`）会自动执行单元测试、计算下一个版本号、打包 **x64 标准安装包（`.msi`，内置运行时免装 .NET）**、**便携独立版（`self-contained.zip`）**、**轻量便携版（`framework-dependent.zip`）** 以及 `SHA256SUMS.txt`，打上 Git Tag 并发布到 GitHub Releases。
   - **版本递进规则**：每 10 个小版本自动进位 1 个大版本（`v1.0.0` → `v1.1.0` → … → `v1.9.0` → `v2.0.0` → …），由 [scripts/next-version.ps1](scripts/next-version.ps1) 统一计算并同步回写 `NetModeChange.csproj` 与 `app.manifest`。
   - 如某次提交仅修改文档、不希望触发发版，可在提交信息中加入 `[skip release]`。
   - 如需回写版本提交后继续本地开发，下次推送前执行 `git pull --rebase` 同步远端版本提交即可。

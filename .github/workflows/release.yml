@@ -63,6 +63,13 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
+      - name: Install WiX Toolset v5
+        if: steps.gate.outputs.should_release == 'true'
+        run: |
+          dotnet tool install --global wix --version 5.0.2
+          $env:PATH = "$env:USERPROFILE\.dotnet\tools;$env:PATH"
+          wix extension add -g WixToolset.UI.wixext/5.0.2
+
       - name: Restore & run unit tests
         run: |
           dotnet restore NetModeChange.csproj
@@ -86,7 +93,7 @@ jobs:
 
           & .\scripts\update-version-files.ps1 -Version $info.version -AssemblyVersion $info.assembly_version
 
-      - name: Publish packages (win-x64)
+      - name: Publish packages & x64 MSI (win-x64)
         env:
           SHOULD_RELEASE: ${{ steps.gate.outputs.should_release }}
           RELEASE_VERSION: ${{ steps.ver.outputs.version }}
@@ -145,11 +152,18 @@ jobs:
             $scZip = "release-assets/NetModeChange-$tag-win-x64-self-contained.zip"
             Compress-Archive -Path publish/self-contained/* -DestinationPath $scZip -Force
 
-            # 3. SHA-256 checksums
-            $hashLines = Get-ChildItem release-assets/*.zip | Sort-Object Name | ForEach-Object {
-              $h = (Get-FileHash -Algorithm SHA256 -Path $_.FullName).Hash.ToLowerInvariant()
-              "$h  $($_.Name)"
-            }
+            # 3. Windows x64 MSI installer (bundles self-contained executable)
+            $msiPath = "release-assets/NetModeChange-$tag-win-x64.msi"
+            & .\scripts\build-msi.ps1 -Version $version -PublishDir publish/self-contained -OutputPath $msiPath
+
+            # 4. SHA-256 checksums for MSI + ZIP packages
+            $hashLines = Get-ChildItem release-assets -File |
+              Where-Object { $_.Extension -in '.msi', '.zip' } |
+              Sort-Object Name |
+              ForEach-Object {
+                $h = (Get-FileHash -Algorithm SHA256 -Path $_.FullName).Hash.ToLowerInvariant()
+                "$h  $($_.Name)"
+              }
             $hashLines | Out-File -FilePath release-assets/SHA256SUMS.txt -Encoding utf8
           }
 
@@ -208,9 +222,10 @@ jobs:
 
           $notesLines = @(
             '### 下载说明 (Windows x64)'
-            "- ``NetModeChange-$tag-win-x64-framework-dependent.zip``：轻量单文件版（需本机已安装 [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0)）。"
-            "- ``NetModeChange-$tag-win-x64-self-contained.zip``：独立单文件版（内置运行时，开箱即用，无需额外安装 .NET）。"
-            '- `SHA256SUMS.txt`：安装包 SHA-256 校验值。'
+            "- **``NetModeChange-$tag-win-x64.msi``（推荐）**：Windows 64 位标准安装包（内置运行时、免装 .NET、自动创建开始菜单与桌面快捷方式，新版支持直接覆盖升级）。"
+            "- ``NetModeChange-$tag-win-x64-self-contained.zip``：便携独立单文件版（内置运行时，解压即用）。"
+            "- ``NetModeChange-$tag-win-x64-framework-dependent.zip``：轻量便携单文件版（需本机已安装 [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0)）。"
+            '- `SHA256SUMS.txt`：全部发布包的 SHA-256 校验值。'
             ''
             '> 版本递进规则：每 10 个小版本（`0`~`9`）自动提升 1 个大版本（`v1.0.0` → `v1.1.0` → … → `v1.9.0` → `v2.0.0`）。'
           )
@@ -218,8 +233,9 @@ jobs:
 
           $ghArgs = @(
             'release', 'create', $tag,
-            "release-assets/NetModeChange-$tag-win-x64-framework-dependent.zip",
+            "release-assets/NetModeChange-$tag-win-x64.msi",
             "release-assets/NetModeChange-$tag-win-x64-self-contained.zip",
+            "release-assets/NetModeChange-$tag-win-x64-framework-dependent.zip",
             'release-assets/SHA256SUMS.txt',
             '--title', "NetModeChange $tag",
             '--notes', $notesHeader,

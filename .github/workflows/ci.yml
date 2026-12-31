@@ -27,6 +27,12 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
+      - name: Install WiX Toolset v5
+        run: |
+          dotnet tool install --global wix --version 5.0.2
+          $env:PATH = "$env:USERPROFILE\.dotnet\tools;$env:PATH"
+          wix extension add -g WixToolset.UI.wixext/5.0.2
+
       - name: Restore dependencies
         run: |
           dotnet restore NetModeChange.csproj
@@ -50,7 +56,7 @@ jobs:
           if ($r3.tag -ne 'v11.0.0') { throw "Expected v11.0.0, got $($r3.tag)" }
           Write-Host "Version script verification passed."
 
-      - name: Publish single-file artifact (win-x64)
+      - name: Publish single-file & validate x64 MSI
         run: |
           dotnet publish NetModeChange.csproj `
             -c Release `
@@ -63,10 +69,11 @@ jobs:
           Copy-Item README.md publish/win-x64/README.md
           New-Item -ItemType Directory -Force -Path artifacts | Out-Null
           Compress-Archive -Path publish/win-x64/* -DestinationPath artifacts/NetModeChange-ci-win-x64.zip -Force
+          & .\scripts\build-msi.ps1 -Version '1.0.0' -PublishDir publish/win-x64 -OutputPath artifacts/NetModeChange-ci-win-x64.msi
 
-      - name: Upload CI build artifact
+      - name: Upload CI build artifacts
         uses: actions/upload-artifact@v4
         with:
           name: NetModeChange-ci-win-x64
-          path: artifacts/NetModeChange-ci-win-x64.zip
+          path: artifacts/*
           retention-days: 14
