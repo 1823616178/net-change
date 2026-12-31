@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <AssemblyName>NetModeChange</AssemblyName>
+    <RootNamespace>NetModeChange</RootNamespace>
+    <Version>1.0.0</Version>
+    <Product>Quectel 网卡模式切换工具</Product>
+    <Description>移远 EC200A 等 4G 模组 ECM / RNDIS USB 网卡模式切换工具</Description>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\NetModeChange.ico</ApplicationIcon>
+    <DefaultItemExcludes>$(DefaultItemExcludes);tests\**</DefaultItemExcludes>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Resource Include="Assets\NetModeChange.ico" />
+    <Resource Include="Assets\NetModeChange.png" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="NetModeChange.Tests" />
+  </ItemGroup>
+
+</Project>

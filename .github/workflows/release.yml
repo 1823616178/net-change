@@ -1,0 +1,239 @@
+name: Auto Package & Release
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+    inputs:
+      override_version:
+        description: '可选：手动指定版本号（如 2.0.0）；留空则按每 10 个小版本升 1 个大版本自动递增'
+        required: false
+        default: ''
+        type: string
+      prerelease:
+        description: '标记为预发布版 (Pre-release)'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  package-and-release:
+    name: Build, Version & Release (win-x64)
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+
+    steps:
+      - name: Checkout full history & tags
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Decide whether to cut a release
+        id: gate
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          $shouldRelease = $true
+          $commitMsg = (git log -1 --pretty=%B) -join "`n"
+          $tagsOnHead = @(git tag --points-at HEAD --list 'v*' | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+
+          if ($env:EVENT_NAME -eq 'push') {
+            if ($commitMsg -match '\[skip release\]') {
+              Write-Host "Commit contains [skip release]; will build & test only."
+              $shouldRelease = $false
+            } elseif ($tagsOnHead.Count -gt 0) {
+              Write-Host "HEAD already has release tag(s): $($tagsOnHead -join ', '); skipping duplicate release."
+              $shouldRelease = $false
+            }
+          }
+
+          "should_release=$($shouldRelease.ToString().ToLowerInvariant())" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+
+      - name: Setup .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Restore & run unit tests
+        run: |
+          dotnet restore NetModeChange.csproj
+          dotnet test tests/NetModeChange.Tests/NetModeChange.Tests.csproj -c Release --logger "console;verbosity=normal"
+
+      - name: Compute next version (10 minors -> +1 major)
+        id: ver
+        if: steps.gate.outputs.should_release == 'true'
+        env:
+          OVERRIDE_VERSION: ${{ inputs.override_version }}
+        run: |
+          $json = & .\scripts\next-version.ps1 -OverrideVersion $env:OVERRIDE_VERSION -GitHubOutputPath $env:GITHUB_OUTPUT
+          $info = $json | ConvertFrom-Json
+          Write-Host "Previous tag : $($info.previous_tag)"
+          Write-Host "Next version : $($info.version) (tag=$($info.tag), assembly=$($info.assembly_version))"
+
+          $existingTags = @(git tag --list $info.tag | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+          if ($existingTags.Count -gt 0) {
+            throw "Tag $($info.tag) already exists! Please choose a different override_version."
+          }
+
+          & .\scripts\update-version-files.ps1 -Version $info.version -AssemblyVersion $info.assembly_version
+
+      - name: Publish packages (win-x64)
+        env:
+          SHOULD_RELEASE: ${{ steps.gate.outputs.should_release }}
+          RELEASE_VERSION: ${{ steps.ver.outputs.version }}
+          RELEASE_TAG: ${{ steps.ver.outputs.tag }}
+          ASSEMBLY_VERSION: ${{ steps.ver.outputs.assembly_version }}
+        run: |
+          $shouldRelease = $env:SHOULD_RELEASE -eq 'true'
+          if ($shouldRelease) {
+            $version = $env:RELEASE_VERSION
+            $tag = $env:RELEASE_TAG
+            $asmVersion = $env:ASSEMBLY_VERSION
+          } else {
+            $version = '0.0.0-ci'
+            $tag = 'ci'
+            $asmVersion = '1.0.0.0'
+          }
+
+          New-Item -ItemType Directory -Force -Path release-assets | Out-Null
+
+          # 1. Framework-dependent single-file (lightweight, requires .NET 10 Desktop Runtime)
+          dotnet publish NetModeChange.csproj `
+            -c Release `
+            -r win-x64 `
+            --no-self-contained `
+            -p:PublishSingleFile=true `
+            -p:DebugType=none `
+            -p:DebugSymbols=false `
+            -p:Version=$version `
+            -p:AssemblyVersion=$asmVersion `
+            -p:FileVersion=$asmVersion `
+            -p:InformationalVersion=$version `
+            -o publish/framework-dependent
+
+          Copy-Item README.md publish/framework-dependent/README.md
+          $fdZip = "release-assets/NetModeChange-$tag-win-x64-framework-dependent.zip"
+          Compress-Archive -Path publish/framework-dependent/* -DestinationPath $fdZip -Force
+
+          if ($shouldRelease) {
+            # 2. Self-contained single-file (zero runtime dependencies on Windows x64)
+            dotnet publish NetModeChange.csproj `
+              -c Release `
+              -r win-x64 `
+              --self-contained true `
+              -p:PublishSingleFile=true `
+              -p:IncludeNativeLibrariesForSelfExtract=true `
+              -p:EnableCompressionInSingleFile=true `
+              -p:DebugType=none `
+              -p:DebugSymbols=false `
+              -p:Version=$version `
+              -p:AssemblyVersion=$asmVersion `
+              -p:FileVersion=$asmVersion `
+              -p:InformationalVersion=$version `
+              -o publish/self-contained
+
+            Copy-Item README.md publish/self-contained/README.md
+            $scZip = "release-assets/NetModeChange-$tag-win-x64-self-contained.zip"
+            Compress-Archive -Path publish/self-contained/* -DestinationPath $scZip -Force
+
+            # 3. SHA-256 checksums
+            $hashLines = Get-ChildItem release-assets/*.zip | Sort-Object Name | ForEach-Object {
+              $h = (Get-FileHash -Algorithm SHA256 -Path $_.FullName).Hash.ToLowerInvariant()
+              "$h  $($_.Name)"
+            }
+            $hashLines | Out-File -FilePath release-assets/SHA256SUMS.txt -Encoding utf8
+          }
+
+          Get-ChildItem release-assets | Format-Table Name, Length -AutoSize
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: NetModeChange-${{ steps.gate.outputs.should_release == 'true' && steps.ver.outputs.tag || 'ci' }}-win-x64
+          path: release-assets/*
+          retention-days: 30
+
+      - name: Commit version sync, create tag & push
+        if: steps.gate.outputs.should_release == 'true'
+        env:
+          RELEASE_TAG: ${{ steps.ver.outputs.tag }}
+          TARGET_BRANCH: ${{ github.ref_name }}
+        run: |
+          $tag = $env:RELEASE_TAG
+          $branch = $env:TARGET_BRANCH
+
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+
+          $changed = @(git status --porcelain NetModeChange.csproj app.manifest | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+          if ($changed.Count -gt 0) {
+            git add NetModeChange.csproj app.manifest
+            git commit -m "chore(release): $tag [skip ci]"
+            $pushed = $false
+            try {
+              git push origin "HEAD:$branch"
+              if ($LASTEXITCODE -eq 0) { $pushed = $true }
+            } catch {
+              $pushed = $false
+            }
+            if (-not $pushed) {
+              Write-Warning "Could not push version commit back to branch '$branch'; tagging original commit instead."
+              git reset --hard HEAD~1
+            }
+          }
+
+          git tag -a $tag -m "Release $tag"
+          git push origin $tag
+
+      - name: Create GitHub Release
+        if: steps.gate.outputs.should_release == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ steps.ver.outputs.tag }}
+          PREVIOUS_TAG: ${{ steps.ver.outputs.previous_tag }}
+          IS_PRERELEASE: ${{ inputs.prerelease }}
+        run: |
+          $tag = $env:RELEASE_TAG
+          $prevTag = $env:PREVIOUS_TAG
+          $isPrerelease = $env:IS_PRERELEASE -eq 'true'
+
+          $notesLines = @(
+            '### 下载说明 (Windows x64)'
+            "- ``NetModeChange-$tag-win-x64-framework-dependent.zip``：轻量单文件版（需本机已安装 [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0)）。"
+            "- ``NetModeChange-$tag-win-x64-self-contained.zip``：独立单文件版（内置运行时，开箱即用，无需额外安装 .NET）。"
+            '- `SHA256SUMS.txt`：安装包 SHA-256 校验值。'
+            ''
+            '> 版本递进规则：每 10 个小版本（`0`~`9`）自动提升 1 个大版本（`v1.0.0` → `v1.1.0` → … → `v1.9.0` → `v2.0.0`）。'
+          )
+          $notesHeader = $notesLines -join "`n"
+
+          $ghArgs = @(
+            'release', 'create', $tag,
+            "release-assets/NetModeChange-$tag-win-x64-framework-dependent.zip",
+            "release-assets/NetModeChange-$tag-win-x64-self-contained.zip",
+            'release-assets/SHA256SUMS.txt',
+            '--title', "NetModeChange $tag",
+            '--notes', $notesHeader,
+            '--generate-notes'
+          )
+
+          if (-not [string]::IsNullOrWhiteSpace($prevTag)) {
+            $ghArgs += @('--notes-start-tag', $prevTag)
+          }
+          if ($isPrerelease) {
+            $ghArgs += '--prerelease'
+          }
+
+          & gh @ghArgs
+          if ($LASTEXITCODE -ne 0) {
+            throw "gh release create failed with exit code $LASTEXITCODE"
+          }
