@@ -8,7 +8,7 @@
     <UseWPF>true</UseWPF>
     <AssemblyName>NetModeChange</AssemblyName>
     <RootNamespace>NetModeChange</RootNamespace>
-    <Version>1.0.0</Version>
+    <Version>1.1.0</Version>
     <Product>Quectel 网卡模式切换工具</Product>
     <Description>移远 EC200A 等 4G 模组 ECM / RNDIS USB 网卡模式切换工具</Description>
     <ApplicationManifest>app.manifest</ApplicationManifest>
